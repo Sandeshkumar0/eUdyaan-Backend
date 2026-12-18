@@ -1,6 +1,7 @@
 const crypto = require("crypto");
 const cors = require("cors");
 const express = require("express");
+const path = require("path");
 const helmet = require("helmet");
 const apiRoutes = require("./routes");
 const { apiLimiter } = require("./middleware/rateLimit");
@@ -21,15 +22,16 @@ app.use((req, res, next) => {
 });
 app.use(helmet());
 app.use(
-  cors({
+  cors((req, done) => done(null, {
     origin(origin, callback) {
-      if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
+      const serverOrigin = `${req.protocol}://${req.get("host")}`;
+      if (!origin || origin === serverOrigin || allowedOrigins.includes(origin)) return callback(null, true);
       return callback(Object.assign(new Error("Origin not allowed"), { statusCode: 403 }));
     },
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
     allowedHeaders: ["Authorization", "Content-Type", "X-Request-Id"],
     maxAge: 86_400,
-  })
+  }))
 );
 app.use(express.json({ limit: process.env.JSON_BODY_LIMIT || "50kb" }));
 app.use(express.urlencoded({ extended: false, limit: "20kb" }));
@@ -39,6 +41,8 @@ app.get("/", (req, res) => {
 });
 app.get("/health", (req, res) => res.json({ status: "ok" }));
 app.use("/api", apiLimiter, apiRoutes);
+app.get(/^\/web$/, (req, res) => res.redirect(308, "/web/"));
+app.use("/web", express.static(path.join(__dirname, "frontend")));
 app.use(notFound);
 app.use(errorHandler);
 

@@ -1,0 +1,199 @@
+import { api, hasSession, setToken } from "./api.js";
+import { action, el, empty, field, form, heading, link, panel, shortDate } from "./ui.js";
+import { community, post, chat } from "./community.js";
+import { support, counsellor, appointments, updates, resources, practice } from "./support.js";
+
+const main = document.querySelector("main");
+const navigation = document.querySelector("#navigation");
+const account = document.querySelector("#account");
+const navItems = [["home", "Home"], ["community", "Community"], ["chat", "ManSathi"], ["support", "Support"], ["updates", "Updates"]];
+const moods = [["calm", "☘"], ["happy", "☀"], ["neutral", "◯"], ["anxious", "≋"], ["sad", "☂"], ["angry", "ϟ"]];
+const themeKey = "eudyaan.web.theme";
+const anonymousKey = "eudyaan.web.anonymous";
+document.documentElement.dataset.theme = localStorage.getItem(themeKey) || "system";
+
+let user;
+let currentView;
+const go = (route) => { location.hash = route; };
+const signInCard = (message) => panel(el("p", {}, message), link("Sign in", "login", "button"), link("Create account", "signup"));
+
+function localDate() {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+}
+
+async function home(context) {
+  const today = localDate();
+  const checkin = panel(el("h2", {}, "How are you feeling today?"), empty("Loading your check-in…"));
+  const hero = el("section", { class: "hero" },
+    el("div", {}, el("p", { class: "date" }, shortDate(new Date())),
+      el("h1", {}, user ? "Take a moment, " + user.name.split(/\s+/)[0] + "." : "A little room to breathe."),
+      el("p", {}, "Check in with yourself, find support, and make time for what helps."),
+      link("Explore support", "support", "button")),
+    el("div", { class: "hero-art", "aria-hidden": "true" },
+      el("div", { class: "orbit" }), el("span", { class: "bloom" }, "✿"),
+      el("span", { class: "leaf leaf-one" }), el("span", { class: "leaf leaf-two" })));
+  const cards = el("section", { class: "home-side" }, el("h2", {}, "Find your next step"),
+    [["community", "Community", "Connect with other students", "✺"],
+      ["chat", "ManSathi", "Start a private support chat", "✧"],
+      ["practice", "Guided breathing", "Pause and reset", "◌"],
+      ["support", "Counsellors", "Explore available sessions", "❋"]].map(([route, title, description, icon]) =>
+      el("a", { class: "quick-link", href: "#" + route }, el("span", { class: "quick-icon", "aria-hidden": "true" }, icon),
+        el("span", {}, el("strong", {}, title), el("small", {}, description)), el("span", { "aria-hidden": "true" }, "↗"))));
+  if (user) {
+    try {
+      const [entry] = await context.get("/moods?from=" + today + "&to=" + today);
+      checkin.lastChild.replaceWith(form([
+        el("fieldset", {}, el("legend", {}, "Choose a mood"), el("div", { class: "moods" },
+          moods.map(([value, icon]) => el("label", { class: "mood" },
+            el("input", { type: "radio", name: "mood", value, required: true, checked: value === entry?.mood }),
+            el("span", {}, el("span", { "aria-hidden": "true" }, icon), value))))),
+        field("Add a private note (optional)", "journalEntry", { maxlength: 5000, rows: 3 }, "textarea"),
+      ], "Save check-in", async (values) => {
+        await api("/moods", { method: "POST", body: { ...values, date: today } });
+        go("journal");
+      }), link("View mood journal", "journal"));
+      checkin.querySelector("textarea").value = entry?.journalEntry || "";
+    } catch (error) {
+      if (error.name === "AbortError" || error.status === 401) throw error;
+      checkin.lastChild.replaceWith(empty(error.message), action("Retry", render));
+    }
+  } else checkin.lastChild.replaceWith(empty("Sign in to save your mood and see your journal."), link("Sign in", "login", "button"));
+  return [hero, el("div", { class: "dashboard" }, checkin, cards)];
+}
+
+async function journal(context) {
+  if (!user) return [heading("Mood journal"), signInCard("Sign in to see your mood journal.")];
+  const entries = await context.get("/moods");
+  return [heading("Mood journal", "Look back at your daily check-ins."), link("Edit today’s check-in", "home"),
+    entries.length ? el("div", { class: "stack" }, entries.map((entry) => panel(
+      el("h2", { class: "capitalize" }, entry.mood), el("p", { class: "muted" }, entry.date),
+      entry.journalEntry && el("p", { class: "preserve" }, entry.journalEntry),
+      action("Delete entry", async () => {
+        if (!confirm("Delete this check-in?")) return;
+        await api("/moods/" + entry.id, { method: "DELETE" });
+        render();
+      })))) : empty("Your first check-in will appear here.")];
+}
+
+function auth(signup) {
+  if (user) return [heading("You’re signed in"), link("Open your profile", "profile", "button")];
+  return el("div", { class: "narrow" }, heading(signup ? "Create your account" : "Welcome back"),
+    panel(form([
+      signup && field("Name", "name", { required: true, minlength: 2, maxlength: 100, autocomplete: "name" }),
+      field("Email", "email", { type: "email", required: true, maxlength: 254, autocomplete: "email" }),
+      field("Password", "password", { type: "password", required: true, minlength: signup ? 10 : 1,
+        maxlength: 72, autocomplete: signup ? "new-password" : "current-password" }),
+    ], signup ? "Create account" : "Sign in", async (values) => {
+      const session = await api("/auth/" + (signup ? "signup" : "login"), { method: "POST", body: values });
+      setToken(session.token);
+      user = session.user;
+      go("home");
+    }),
+    link(signup ? "Already have an account? Sign in" : "New to eUdyaan? Create an account", signup ? "login" : "signup", "text-link"),
+    link("Continue as guest", "home", "text-link")));
+}
+
+function profile() {
+  const theme = el("select", { "aria-label": "Appearance" },
+    ["system", "light", "dark"].map((value) => el("option", { value }, value)));
+  theme.value = document.documentElement.dataset.theme;
+  theme.addEventListener("change", () => {
+    localStorage.setItem(themeKey, theme.value);
+    document.documentElement.dataset.theme = theme.value;
+  });
+  const anonymity = el("input", { type: "checkbox", checked: localStorage.getItem(anonymousKey) !== "false" });
+  anonymity.addEventListener("change", () => localStorage.setItem(anonymousKey, String(anonymity.checked)));
+
+  return [heading("Profile & settings"), user ? panel(el("h2", {}, "Personal details"),
+    el("p", { class: "muted" }, user.email), form([
+      field("Name", "name", { value: user.name, required: true, minlength: 2, maxlength: 100 }),
+      field("School (optional)", "schoolInfo", { value: user.schoolInfo || "", maxlength: 200 }),
+    ], "Save profile", async (values, node) => {
+      user = await api("/auth/me", { method: "PATCH", body: values });
+      node.querySelector("[role=status]").textContent = "Profile saved.";
+    })) : signInCard("Sign in to manage your account and see your private activity."),
+    panel(el("h2", {}, "Preferences"), el("label", { class: "field" }, "Appearance", theme),
+      el("label", { class: "checkbox" }, anonymity, "Post anonymously by default"),
+      link("Mood journal", "journal"), link("My appointments", "appointments")),
+    user && panel(el("h2", {}, "Login & security"), form([
+      field("Current password", "currentPassword", { type: "password", required: true, maxlength: 72, autocomplete: "current-password" }),
+      field("New password", "newPassword", { type: "password", required: true, minlength: 10, maxlength: 72, autocomplete: "new-password" }),
+    ], "Change password", async (values) => {
+      await api("/auth/change-password", { method: "POST", body: values });
+      endSession();
+    }), action("Sign out of all sessions", async () => {
+      try {
+        await api("/auth/logout", { method: "POST" });
+      } catch (error) {
+        if (error.status !== 401) throw error;
+      }
+      endSession();
+    })), user && action("Sign out of this tab", endSession)];
+}
+
+function endSession() {
+  user = undefined;
+  setToken(null);
+  if (location.hash === "#login") render();
+  else go("login");
+}
+
+const pages = { home, community, post, chat, support, counsellor, appointments, updates,
+  resources, practice, journal, profile, login: () => auth(false), signup: () => auth(true) };
+
+async function render() {
+  currentView?.abort();
+  const controller = new AbortController();
+  currentView = controller;
+  const [route = "home", parameter] = (location.hash.slice(1) || "home").split("/");
+  if (route === "main") return;
+  const active = ({ post: "community", counsellor: "support", appointments: "support", resources: "support", practice: "support", journal: "home" })[route] || route;
+  navigation.replaceChildren(...navItems.map(([id, title]) =>
+    el("a", { href: "#" + id, "aria-current": id === active ? "page" : null }, title)));
+  account.textContent = user ? "Profile" : "Sign in";
+  account.href = user ? "#profile" : "#login";
+  main.replaceChildren(empty("Loading…"));
+  const context = {
+    user, id: Number(parameter), page: Math.max(Number(parameter) || 1, 1), go, render,
+    signInCard, anonymous: localStorage.getItem(anonymousKey) !== "false",
+    get: (path) => api(path, { signal: controller.signal }),
+    signal: controller.signal,
+  };
+  try {
+    const view = Object.hasOwn(pages, route) ? await pages[route](context) :
+      [heading("Page not found"), link("Back to home", "home")];
+    if (!controller.signal.aborted) main.replaceChildren(...[view].flat(Infinity).filter(Boolean));
+  } catch (error) {
+    if (controller.signal.aborted) return;
+    if (error.status === 401 && user) {
+      endSession();
+      return;
+    }
+    main.replaceChildren(heading("Unable to load this page"), empty(error.message), action("Try again", render));
+  }
+}
+
+document.querySelector(".skip").addEventListener("click", (event) => {
+  event.preventDefault();
+  main.focus();
+});
+window.addEventListener("hashchange", () => {
+  render();
+  main.focus();
+  window.scrollTo(0, 0);
+});
+
+if (hasSession()) {
+  try {
+    user = await api("/auth/me");
+  } catch (error) {
+    if (error.status === 401) setToken(null);
+    else main.replaceChildren(heading("Unable to restore your session"), empty(error.message),
+      action("Retry", () => location.reload()), action("Continue as guest", () => {
+        setToken(null);
+        render();
+      }));
+  }
+}
+if (user || !hasSession()) render();

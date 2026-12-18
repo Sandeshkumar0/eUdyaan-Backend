@@ -13,6 +13,23 @@ Secure Express/PostgreSQL API for the eUdyaan Android mental-wellness app.
 `DB_SYNC=true` is provided only for a new local development database. Production
 deployments must use reviewed migrations and leave `DB_SYNC` disabled.
 
+## Browser frontend
+
+Start the backend with the development steps above, then open
+[http://localhost:5000/web/](http://localhost:5000/web/) in your browser. Express
+serves the site from `frontend/` at `/web/` and the JSON API at `/api/` on
+the same origin. The frontend requires no separate build or server.
+
+Guest visitors can browse public discussions, counsellors, resources, and
+guided practices. Student accounts can save mood entries, post, chat with
+ManSathi, and book available sessions. The directory, slots, and library display
+records from the database, so a fresh database starts with empty listings.
+Browser sessions stay in the current tab. Appearance and the anonymous-posting
+preference are saved in the browser.
+
+The browser design takes inspiration from the
+[eUdyaan Android prototype](https://github.com/Om-Anand-1208/eUdyaan).
+
 ## Android-facing API
 
 - `POST /api/auth/signup`, `POST /api/auth/login`, `GET/PATCH /api/auth/me`
