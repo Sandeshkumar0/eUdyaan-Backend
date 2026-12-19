@@ -1,3 +1,4 @@
+const { Op } = require("sequelize");
 const { Appointment, Doctor, DoctorSlot, Notification, User } = require("../models");
 const { sequelize } = require("../config/db");
 const { successResponse, errorResponse } = require("../utils/response.js");
@@ -35,7 +36,10 @@ exports.bookAppointment = async (req, res) => {
 
 exports.getAppointments = async (req, res) => {
   const { page, limit, offset } = paginationFrom(req.validatedQuery);
-  let where = {};
+  const { status, upcoming } = req.validatedQuery;
+  const where = {};
+  if (status) where.status = status;
+  if (upcoming) where.date = { [Op.gt]: new Date() };
   if (req.user.role === "student") where.studentId = req.user.id;
   if (req.user.role === "doctor") {
     const doctor = await Doctor.findOne({ where: { userId: req.user.id } });

@@ -8,7 +8,7 @@ const main = document.querySelector("main");
 const navigation = document.querySelector("#navigation");
 const account = document.querySelector("#account");
 const publicNav = [["support", "Find support"], ["resources", "Resources"], ["community", "Community"], ["chat", "ManSathi"]];
-const moods = [["calm", "☘"], ["happy", "☀"], ["neutral", "◯"], ["anxious", "≋"], ["sad", "☂"], ["angry", "ϟ"]];
+const moods = ["calm", "happy", "neutral", "anxious", "sad", "angry"];
 const themeKey = "eudyaan.web.theme";
 const anonymousKey = "eudyaan.web.anonymous";
 document.documentElement.dataset.theme = localStorage.getItem(themeKey) || "system";
@@ -37,48 +37,62 @@ async function dashboard(context) {
         el("span", {}, el("strong", {}, title), el("small", {}, description)), el("span", { "aria-hidden": "true" }, "↗"))));
   const upcoming = panel(el("h2", {}, "Upcoming appointments"), empty("Loading appointments…"));
   try {
-    const { items } = await context.get("/appointments");
-    const next = items.filter((item) => item.status === "confirmed" && new Date(item.date) > new Date())
-      .sort((a, b) => new Date(a.date) - new Date(b.date))[0];
+    const { items: [next] } = await context.get("/appointments?status=confirmed&upcoming=true&limit=1");
     upcoming.lastChild.replaceWith(next ? el("p", {}, dateTime(next.date)) : empty("No confirmed upcoming appointments."),
       link("My appointments", "appointments"));
   } catch (error) {
     if (error.name === "AbortError" || error.status === 401) throw error;
     upcoming.lastChild.replaceWith(empty(error.message), action("Retry", render));
   }
-  if (user) {
-    try {
-      const [entry] = await context.get("/moods?from=" + today + "&to=" + today);
-      checkin.lastChild.replaceWith(form([
-        el("fieldset", {}, el("legend", {}, "Choose a mood"), el("div", { class: "moods" },
-          moods.map(([value, icon]) => el("label", { class: "mood" },
-            el("input", { type: "radio", name: "mood", value, required: true, checked: value === entry?.mood }),
-            el("span", {}, el("span", { "aria-hidden": "true" }, icon), value))))),
-        field("Add a private note (optional)", "journalEntry", { maxlength: 5000, rows: 3 }, "textarea"),
-      ], "Save check-in", async (values) => {
-        await api("/moods", { method: "POST", body: { ...values, date: today } });
-        go("journal");
-      }), link("View mood journal", "journal"));
-      checkin.querySelector("textarea").value = entry?.journalEntry || "";
-    } catch (error) {
-      if (error.name === "AbortError" || error.status === 401) throw error;
-      checkin.lastChild.replaceWith(empty(error.message), action("Retry", render));
-    }
-  } else checkin.lastChild.replaceWith(empty("Sign in to save your mood and see your journal."), link("Sign in", "login", "button"));
+  try {
+    const [entry] = await context.get("/moods?from=" + today + "&to=" + today);
+    checkin.lastChild.replaceWith(checkinForm(context, today, entry), link("View mood journal", "journal"));
+  } catch (error) {
+    if (error.name === "AbortError" || error.status === 401) throw error;
+    checkin.lastChild.replaceWith(empty(error.message), action("Retry", render));
+  }
   return [hero, el("div", { class: "dashboard" }, checkin, el("div", { class: "stack" }, upcoming, cards))];
+}
+
+function checkinForm(context, date, entry) {
+  const editor = form([
+    el("fieldset", {}, el("legend", {}, "Choose a mood"), el("div", { class: "moods" },
+      moods.map((value) => el("label", { class: "mood" },
+        el("input", { type: "radio", name: "mood", value, required: true, checked: value === entry?.mood }),
+        el("span", {}, value))))),
+    field("Add a private note (optional)", "journalEntry", { maxlength: 5000, rows: 3 }, "textarea"),
+  ], "Save check-in", async (values) => {
+    await api("/moods", { method: "POST", body: { ...values, date } });
+    if (context.signal.aborted) return;
+    if (location.hash === "#journal") return render();
+    go("journal");
+  });
+  editor.querySelector("textarea").value = entry?.journalEntry || "";
+  return editor;
 }
 
 async function journal(context) {
   if (!user) return [heading("Mood journal"), signInCard("Sign in to see your mood journal.")];
-  const entries = await context.get("/moods");
-  return [heading("Mood journal", "Look back at your daily check-ins."), link("Edit today’s check-in", "dashboard"),
-    entries.length ? el("div", { class: "stack" }, entries.map((entry) => panel(
+  const today = localDate();
+  const selected = context.filters.get("date") || today;
+  const [entries, [entry]] = await Promise.all([context.get("/moods"),
+    context.get("/moods?" + new URLSearchParams({ from: selected, to: selected }))]);
+  return [heading("Mood journal", "Look back at your private daily check-ins."),
+    panel(el("h2", {}, "Check in for " + selected),
+      form([field("Entry date", "date", { type: "date", value: selected, max: today, required: true })],
+        "Open date", ({ date }) => {
+          const route = "journal?date=" + encodeURIComponent(date);
+          if (location.hash === "#" + route) render();
+          else go(route);
+        }), checkinForm(context, selected, entry)),
+    entries.length ? el("div", { class: "stack" }, entries.toReversed().map((entry) => panel(
       el("h2", { class: "capitalize" }, entry.mood), el("p", { class: "muted" }, entry.date),
       entry.journalEntry && el("p", { class: "preserve" }, entry.journalEntry),
+      link("Edit entry", "journal?date=" + entry.date),
       action("Delete entry", async () => {
         if (!confirm("Delete this check-in?")) return;
         await api("/moods/" + entry.id, { method: "DELETE" });
-        render();
+        if (!context.signal.aborted) render();
       })))) : empty("Your first check-in will appear here.")];
 }
 

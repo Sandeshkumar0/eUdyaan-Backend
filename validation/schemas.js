@@ -84,7 +84,12 @@ exports.appointment = {
       notes: z.string().trim().max(1000).optional(),
     }),
   }),
-  list: z.object({ query: paginationQuery }),
+  list: z.object({
+    query: paginationQuery.extend({
+      upcoming: z.enum(["true"]).optional(),
+      status: z.enum(["pending", "confirmed", "cancelled", "completed"]).optional(),
+    }),
+  }),
   status: z.object({
     params: idParams,
     body: z.object({ status: z.enum(["confirmed", "cancelled", "completed"]) }),
