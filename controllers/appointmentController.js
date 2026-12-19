@@ -16,6 +16,9 @@ exports.bookAppointment = async (req, res) => {
       throw Object.assign(new Error("Appointment slot is no longer available"), { statusCode: 409 });
     }
 
+    // Older cancelled appointments can still reference their released slot.
+    await Appointment.update({ slotId: null }, { where: { slotId: slot.id, status: "cancelled" }, transaction });
+
     const created = await Appointment.create(
       {
         studentId: req.user.id,
@@ -98,12 +101,14 @@ exports.updateStatus = async (req, res) => {
       });
     }
 
+    const releasedSlotId = req.body.status === "cancelled" ? item.slotId : null;
     item.status = req.body.status;
+    if (releasedSlotId) item.slotId = null;
     await item.save({ transaction });
-    if (item.status === "cancelled" && item.slotId) {
+    if (releasedSlotId) {
       await DoctorSlot.update(
         { status: "available" },
-        { where: { id: item.slotId, status: "booked" }, transaction }
+        { where: { id: releasedSlotId, status: "booked" }, transaction }
       );
     }
     await Notification.create(
