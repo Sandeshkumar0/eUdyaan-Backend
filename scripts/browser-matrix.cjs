@@ -48,6 +48,3 @@ const url = (process.env.EUDYAAN_WEB_URL || "http://localhost:5000/web/") + "#";
     }
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });
-
-
-
