@@ -13,3 +13,5 @@
 | [The Jed Foundation](https://jedfoundation.org/mental-health-resource-center/) | Resource navigation reflects student concerns |
 | [Mind](https://www.mind.org.uk/need-urgent-help/) | A dedicated, direct urgent help page |
 | [University of Oxford](https://www.ox.ac.uk/students/welfare/counselling) | Counselling expectations and urgent support are distinct |
+
+Campus photo by Tomwsulcer, dedicated to the public domain under CC0. Converted to WebP and cropped in the layout. [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Students_on_paths_near_lawn_at_Cornell_University.jpg).

@@ -14,10 +14,12 @@ const {
   deleteComment,
   deleteReply,
 } = require("../controllers/discussionController");
-const { protect, adminOnly } = require("../middleware/authMiddleware");
+const { protect } = require("../middleware/authMiddleware");
 const validate = require("../middleware/validate");
 const asyncHandler = require("../utils/asyncHandler");
 const { discussion } = require("../validation/schemas");
+
+const viewer = (req, res, next) => req.get("authorization") ? protect(req, res, next) : next();
 
 // @route   GET & POST /api/discussions
 router.route("/").get(validate(discussion.list), asyncHandler(getDiscussions)).post(protect, validate(discussion.create), asyncHandler(createDiscussion));
@@ -25,9 +27,9 @@ router.route("/").get(validate(discussion.list), asyncHandler(getDiscussions)).p
 // @route   GET, PUT & DELETE /api/discussions/:id
 router
   .route("/:id")
-  .get(validate(discussion.id), asyncHandler(getDiscussionById))
+  .get(viewer, validate(discussion.id), asyncHandler(getDiscussionById))
   .put(protect, validate(discussion.update), asyncHandler(updateDiscussion))
-  .delete(protect, adminOnly, validate(discussion.id), asyncHandler(deleteDiscussion));
+  .delete(protect, validate(discussion.id), asyncHandler(deleteDiscussion));
 
 // @route   POST /api/discussions/:id/like
 router.route("/:id/like").post(protect, validate(discussion.id), asyncHandler(toggleLike));
@@ -39,7 +41,7 @@ router.route("/:id/comments").post(protect, validate(discussion.comment), asyncH
 router
   .route("/:id/comments/:commentId")
   .put(protect, validate(discussion.commentItem), asyncHandler(updateComment))
-  .delete(protect, adminOnly, validate(discussion.commentPath), asyncHandler(deleteComment));
+  .delete(protect, validate(discussion.commentPath), asyncHandler(deleteComment));
 
 // @route   POST /api/discussions/:id/comments/:commentId/replies
 router.route("/:id/comments/:commentId/replies").post(protect, validate(discussion.reply), asyncHandler(addReply));
@@ -48,6 +50,6 @@ router.route("/:id/comments/:commentId/replies").post(protect, validate(discussi
 router
   .route("/:id/comments/:commentId/replies/:replyId")
   .put(protect, validate(discussion.replyItem), asyncHandler(updateReply))
-  .delete(protect, adminOnly, validate(discussion.replyPath), asyncHandler(deleteReply));
+  .delete(protect, validate(discussion.replyPath), asyncHandler(deleteReply));
 
 module.exports = router;

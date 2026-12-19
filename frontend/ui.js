@@ -55,11 +55,12 @@ export function action(label, handler, className = "button secondary") {
   return withFeedback(el("form", { class: "inline-action" }, button), button, "submit", handler);
 }
 
-export function pager(route, pagination, labelPrevious = "Previous", labelNext = "Next") {
+export function pager(route, pagination, labelPrevious = "Previous", labelNext = "Next", filters) {
   const { page, totalPages } = pagination;
   if (totalPages < 2) return null;
+  const suffix = filters?.size ? "?" + filters : "";
   return el("nav", { class: "pager", "aria-label": "Pages" },
-    page > 1 && link(labelPrevious, route + "/" + (page - 1)),
+    page > 1 && link(labelPrevious, route + "/" + (page - 1) + suffix),
     el("span", {}, `Page ${page} of ${totalPages}`),
-    page < totalPages && link(labelNext, route + "/" + (page + 1)));
+    page < totalPages && link(labelNext, route + "/" + (page + 1) + suffix));
 }

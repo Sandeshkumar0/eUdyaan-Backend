@@ -1,12 +1,13 @@
 import { api, hasSession, setToken } from "./api.js";
-import { action, el, empty, field, form, heading, link, panel, shortDate } from "./ui.js";
+import { action, dateTime, el, empty, field, form, heading, link, panel, shortDate } from "./ui.js";
 import { community, post, chat } from "./community.js";
+import { home, supportHub, urgent, infoPage } from "./site.js";
 import { support, counsellor, appointments, updates, resources, practice } from "./support.js";
 
 const main = document.querySelector("main");
 const navigation = document.querySelector("#navigation");
 const account = document.querySelector("#account");
-const navItems = [["home", "Home"], ["community", "Community"], ["chat", "ManSathi"], ["support", "Support"], ["updates", "Updates"]];
+const publicNav = [["support", "Find support"], ["resources", "Resources"], ["community", "Community"], ["chat", "ManSathi"]];
 const moods = [["calm", "☘"], ["happy", "☀"], ["neutral", "◯"], ["anxious", "≋"], ["sad", "☂"], ["angry", "ϟ"]];
 const themeKey = "eudyaan.web.theme";
 const anonymousKey = "eudyaan.web.anonymous";
@@ -22,24 +23,29 @@ function localDate() {
   return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 }
 
-async function home(context) {
+async function dashboard(context) {
+  if (!user) return [heading("Your dashboard"), signInCard("Sign in to see your dashboard.")];
   const today = localDate();
   const checkin = panel(el("h2", {}, "How are you feeling today?"), empty("Loading your check-in…"));
-  const hero = el("section", { class: "hero" },
-    el("div", {}, el("p", { class: "date" }, shortDate(new Date())),
-      el("h1", {}, user ? "Take a moment, " + user.name.split(/\s+/)[0] + "." : "A little room to breathe."),
-      el("p", {}, "Check in with yourself, find support, and make time for what helps."),
-      link("Explore support", "support", "button")),
-    el("div", { class: "hero-art", "aria-hidden": "true" },
-      el("div", { class: "orbit" }), el("span", { class: "bloom" }, "✿"),
-      el("span", { class: "leaf leaf-one" }), el("span", { class: "leaf leaf-two" })));
+  const hero = heading("Welcome, " + user.name.split(/\s+/)[0] + ".", shortDate(new Date()));
   const cards = el("section", { class: "home-side" }, el("h2", {}, "Find your next step"),
-    [["community", "Community", "Connect with other students", "✺"],
-      ["chat", "ManSathi", "Start a private support chat", "✧"],
-      ["practice", "Guided breathing", "Pause and reset", "◌"],
-      ["support", "Counsellors", "Explore available sessions", "❋"]].map(([route, title, description, icon]) =>
-      el("a", { class: "quick-link", href: "#" + route }, el("span", { class: "quick-icon", "aria-hidden": "true" }, icon),
+    [["community", "Community", "Connect with other students"],
+      ["chat", "ManSathi", "Explore guided support"],
+      ["practice", "Guided breathing", "Pause and reset"],
+      ["resources", "Resources", "Browse the library"]].map(([route, title, description]) =>
+      el("a", { class: "quick-link", href: "#" + route },
         el("span", {}, el("strong", {}, title), el("small", {}, description)), el("span", { "aria-hidden": "true" }, "↗"))));
+  const upcoming = panel(el("h2", {}, "Upcoming appointments"), empty("Loading appointments…"));
+  try {
+    const { items } = await context.get("/appointments");
+    const next = items.filter((item) => item.status === "confirmed" && new Date(item.date) > new Date())
+      .sort((a, b) => new Date(a.date) - new Date(b.date))[0];
+    upcoming.lastChild.replaceWith(next ? el("p", {}, dateTime(next.date)) : empty("No confirmed upcoming appointments."),
+      link("My appointments", "appointments"));
+  } catch (error) {
+    if (error.name === "AbortError" || error.status === 401) throw error;
+    upcoming.lastChild.replaceWith(empty(error.message), action("Retry", render));
+  }
   if (user) {
     try {
       const [entry] = await context.get("/moods?from=" + today + "&to=" + today);
@@ -59,13 +65,13 @@ async function home(context) {
       checkin.lastChild.replaceWith(empty(error.message), action("Retry", render));
     }
   } else checkin.lastChild.replaceWith(empty("Sign in to save your mood and see your journal."), link("Sign in", "login", "button"));
-  return [hero, el("div", { class: "dashboard" }, checkin, cards)];
+  return [hero, el("div", { class: "dashboard" }, checkin, el("div", { class: "stack" }, upcoming, cards))];
 }
 
 async function journal(context) {
   if (!user) return [heading("Mood journal"), signInCard("Sign in to see your mood journal.")];
   const entries = await context.get("/moods");
-  return [heading("Mood journal", "Look back at your daily check-ins."), link("Edit today’s check-in", "home"),
+  return [heading("Mood journal", "Look back at your daily check-ins."), link("Edit today’s check-in", "dashboard"),
     entries.length ? el("div", { class: "stack" }, entries.map((entry) => panel(
       el("h2", { class: "capitalize" }, entry.mood), el("p", { class: "muted" }, entry.date),
       entry.journalEntry && el("p", { class: "preserve" }, entry.journalEntry),
@@ -88,7 +94,7 @@ function auth(signup) {
       const session = await api("/auth/" + (signup ? "signup" : "login"), { method: "POST", body: values });
       setToken(session.token);
       user = session.user;
-      go("home");
+      go("dashboard");
     }),
     link(signup ? "Already have an account? Sign in" : "New to eUdyaan? Create an account", signup ? "login" : "signup", "text-link"),
     link("Continue as guest", "home", "text-link")));
@@ -139,23 +145,29 @@ function endSession() {
   else go("login");
 }
 
-const pages = { home, community, post, chat, support, counsellor, appointments, updates,
+const pages = { home, dashboard, community, post, chat, chatbot: chat, mansathi: chat,
+  book: counsellor, support: (context) => context.id ? support(context) : supportHub(),
+  counsellors: support, counsellor, appointments, updates, urgent, breathing: practice,
+  ...Object.fromEntries(["about", "contact", "privacy", "terms", "accessibility", "guidelines"]
+    .map((route) => [route, () => infoPage(route)])),
   resources, practice, journal, profile, login: () => auth(false), signup: () => auth(true) };
 
 async function render() {
   currentView?.abort();
   const controller = new AbortController();
   currentView = controller;
-  const [route = "home", parameter] = (location.hash.slice(1) || "home").split("/");
+  const [path, query] = (location.hash.slice(1) || "home").split("?");
+  const [route, parameter] = path.split("/");
   if (route === "main") return;
-  const active = ({ post: "community", counsellor: "support", appointments: "support", resources: "support", practice: "support", journal: "home" })[route] || route;
+  const active = ({ post: "community", counsellors: "support", counsellor: "support", appointments: "support", practice: "support", journal: "dashboard" })[route] || route;
+  const navItems = user ? [["dashboard", "Dashboard"], ...publicNav, ["updates", "Updates"]] : publicNav;
   navigation.replaceChildren(...navItems.map(([id, title]) =>
     el("a", { href: "#" + id, "aria-current": id === active ? "page" : null }, title)));
   account.textContent = user ? "Profile" : "Sign in";
   account.href = user ? "#profile" : "#login";
   main.replaceChildren(empty("Loading…"));
   const context = {
-    user, id: Number(parameter), page: Math.max(Number(parameter) || 1, 1), go, render,
+    user, filters: new URLSearchParams(query), id: Number(parameter), page: Math.max(Number(parameter) || 1, 1), go, render,
     signInCard, anonymous: localStorage.getItem(anonymousKey) !== "false",
     get: (path) => api(path, { signal: controller.signal }),
     signal: controller.signal,
@@ -163,7 +175,10 @@ async function render() {
   try {
     const view = Object.hasOwn(pages, route) ? await pages[route](context) :
       [heading("Page not found"), link("Back to home", "home")];
-    if (!controller.signal.aborted) main.replaceChildren(...[view].flat(Infinity).filter(Boolean));
+    if (!controller.signal.aborted) {
+      main.replaceChildren(...[view].flat(Infinity).filter(Boolean));
+      document.title = (main.querySelector("h1")?.textContent || "Student wellbeing") + " · eUdyaan";
+    }
   } catch (error) {
     if (controller.signal.aborted) return;
     if (error.status === 401 && user) {

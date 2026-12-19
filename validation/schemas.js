@@ -73,7 +73,7 @@ exports.doctor = {
   }),
   slotItem: z.object({ params: z.object({ id, slotId: id }) }),
   list: z.object({
-    query: paginationQuery.extend({ specialization: z.string().trim().max(120).optional() }),
+    query: paginationQuery.extend({ q: z.string().trim().max(120).optional(), specialization: z.string().trim().max(120).optional() }),
   }),
 };
 
@@ -117,7 +117,7 @@ exports.discussion = {
     params: idParams,
     body: anonymousContent.partial().refine((value) => Object.keys(value).length > 0),
   }),
-  list: z.object({ query: paginationQuery }),
+  list: z.object({ query: paginationQuery.extend({ q: z.string().trim().max(120).optional() }) }),
   id: z.object({ params: idParams }),
   comment: z.object({
     params: idParams,
@@ -161,6 +161,7 @@ exports.resource = {
   }),
   list: z.object({
     query: paginationQuery.extend({
+      q: z.string().trim().max(120).optional(),
       type: z.enum(["video", "audio", "article"]).optional(),
       category: z.string().trim().max(100).optional(),
     }),

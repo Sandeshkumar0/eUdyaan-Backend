@@ -1,3 +1,4 @@
+const { Op } = require("sequelize");
 const { Resource, Feedback } = require("../models");
 const { successResponse, errorResponse } = require("../utils/response.js");
 const { paginationFrom, paginatedData } = require("../utils/pagination");
@@ -22,6 +23,7 @@ const getResources = async (req, res, next) => {
   try {
     const { page, limit, offset } = paginationFrom(req.validatedQuery);
     const where = {};
+    if (req.validatedQuery.q) where.title = { [Op.iLike]: `%${req.validatedQuery.q}%` };
     if (req.validatedQuery.type) where.type = req.validatedQuery.type;
     if (req.validatedQuery.category) where.category = req.validatedQuery.category;
     const { rows, count } = await Resource.findAndCountAll({
