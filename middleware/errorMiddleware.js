@@ -13,25 +13,26 @@ const errorHandler = (err, req, res, next) => {
 
   if (err.name === "SequelizeValidationError") {
     statusCode = 400;
-    message = err.errors.map((item) => item.message).join(", ");
+    message = "Invalid record data";
   } else if (err.name === "SequelizeUniqueConstraintError") {
     statusCode = 409;
     message = "A record with those details already exists";
   } else if (err.name === "SequelizeForeignKeyConstraintError") {
     statusCode = 400;
     message = "A referenced record does not exist";
+  } else if (err.type === "entity.parse.failed") {
+    statusCode = 400;
+    message = "Invalid JSON body";
   }
 
   const body = {
     success: false,
-    message: statusCode >= 500 && process.env.NODE_ENV === "production"
-      ? "Internal server error"
-      : message,
+    message: statusCode >= 500 ? "Internal server error" : message,
     requestId: req.id,
   };
 
-  if (process.env.NODE_ENV !== "production" && statusCode >= 500) {
-    body.stack = err.stack;
+  if (statusCode >= 500) {
+    console.error(JSON.stringify({ event: "request_failed", requestId: req.id, statusCode }));
   }
 
   res.status(statusCode).json(body);

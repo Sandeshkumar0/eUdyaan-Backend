@@ -10,11 +10,15 @@ const paginationQuery = z.object({
 });
 const idParams = z.object({ id });
 const text = (max) => z.string().trim().min(1).max(max);
+const newPassword = z.string().min(10).max(72).refine(
+  (value) => Buffer.byteLength(value, "utf8") <= 72,
+  "Password must be at most 72 UTF-8 bytes"
+);
 const safeUrl = z
   .string()
   .url()
   .max(2048)
-  .refine((value) => ["http:", "https:"].includes(new URL(value).protocol), {
+  .refine((value) => URL.canParse(value) && ["http:", "https:"].includes(new URL(value).protocol), {
     message: "Only http and https URLs are allowed",
   });
 
@@ -23,7 +27,7 @@ exports.auth = {
     body: z.object({
       name: text(100).min(2),
       email: z.string().trim().toLowerCase().email().max(254),
-      password: z.string().min(10).max(72),
+      password: newPassword,
       schoolInfo: z.string().trim().max(200).optional(),
     }),
   }),
@@ -45,7 +49,7 @@ exports.auth = {
   changePassword: z.object({
     body: z.object({
       currentPassword: z.string().min(1).max(72),
-      newPassword: z.string().min(10).max(72),
+      newPassword,
     }),
   }),
 };

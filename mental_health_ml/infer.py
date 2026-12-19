@@ -35,13 +35,15 @@ def classify(model, text: str) -> dict:
 
 def serve(model) -> None:
     for line in sys.stdin:
+        request_id = None
         try:
             request = json.loads(line)
+            request_id = request.get("id")
             result = classify(model, str(request.get("text", ""))[:10_000])
             result["id"] = request.get("id")
             print(json.dumps(result), flush=True)
-        except Exception as error:  # keep worker alive and return a bounded error
-            print(json.dumps({"id": request.get("id"), "error": str(error)[:300]}), flush=True)
+        except Exception:
+            print(json.dumps({"id": request_id, "error": "Classification failed"}), flush=True)
 
 
 def main() -> None:

@@ -3,19 +3,18 @@ const { successResponse, errorResponse } = require("../utils/response.js");
 const { paginationFrom, paginatedData } = require("../utils/pagination");
 
 // Create notification
-exports.createNotification = async (req, res) => {
+exports.createNotification = async (req, res, next) => {
   try {
     const { userId, message, type } = req.body;
     const notification = await Notification.create({ userId, message, type });
     return successResponse(res, "Notification created", notification, 201);
   } catch (err) {
-    console.error(err);
-    return errorResponse(res, "Error creating notification");
+    return next(err);
   }
 };
 
 // Get user’s notifications
-exports.getNotifications = async (req, res) => {
+exports.getNotifications = async (req, res, next) => {
   try {
     const { page, limit, offset } = paginationFrom(req.validatedQuery);
     const where = { userId: req.user.id };
@@ -28,13 +27,12 @@ exports.getNotifications = async (req, res) => {
     });
     return successResponse(res, "Notifications fetched", paginatedData(rows, count, page, limit));
   } catch (err) {
-    console.error(err);
-    return errorResponse(res, "Error fetching notifications");
+    return next(err);
   }
 };
 
 // Mark notification as read
-exports.markAsRead = async (req, res) => {
+exports.markAsRead = async (req, res, next) => {
   try {
     const { id } = req.params;
     const notification = await Notification.findOne({ where: { id, userId: req.user.id } });
@@ -45,8 +43,7 @@ exports.markAsRead = async (req, res) => {
     await notification.save();
     return successResponse(res, "Notification marked as read", notification);
   } catch (err) {
-    console.error(err);
-    return errorResponse(res, "Error updating notification");
+    return next(err);
   }
 };
 

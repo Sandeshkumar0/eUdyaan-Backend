@@ -11,7 +11,7 @@ const responses = {
     "Feeling empty or unmotivated can make ordinary tasks feel huge. How long has this been weighing on you, and is there someone you trust who knows?",
   ],
   loneliness_fomo: [
-    "Feeling left out can hurt, especially when social media shows only everyone else’s highlights. Is there one person you would feel comfortable messaging directly today?",
+    "Feeling alone or left out can hurt. Are there times when it feels stronger, or someone you would feel comfortable reaching out to?",
   ],
   relationship_conflict: [
     "Relationship uncertainty can take up a lot of emotional space. What do you need most here—clarity, a boundary, an apology, or simply to feel heard?",
@@ -41,7 +41,7 @@ const responses = {
     "What is happening is not your fault. Save evidence if it is safe to do so, avoid confronting the person alone, and tell a trusted adult or college authority. Are you in immediate physical danger?",
   ],
   wellbeing_general: [
-    "I’m glad you checked in. Small routines—sleep, movement, connection, and a little time offline—can help protect your wellbeing. What would you like to strengthen this week?",
+    "I’m glad you checked in. Could you tell me a little more about what’s happening or what kind of support would help right now?",
   ],
 };
 
@@ -51,7 +51,7 @@ const crisisReply = () => {
   const crisisPhone = process.env.CRISIS_PHONE
     ? ` You can also call ${process.env.CRISIS_PHONE}.`
     : "";
-  return `I’m really glad you told me. Your immediate safety matters more than continuing this chat. ${localHelp}${crisisPhone} Please move away from anything you could use to hurt yourself and contact a trusted person who can stay with you. Are you in immediate danger or have you already harmed yourself?`;
+  return `I’m really glad you told me. Your immediate safety matters more than continuing this chat. ${localHelp}${crisisPhone} Please move away from anything you could use to hurt yourself and contact a trusted person who can stay with you. This chat is automated and no one has been alerted. Are you in immediate danger or have you already harmed yourself?`;
 };
 
 const pickStable = (items, text) => {

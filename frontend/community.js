@@ -59,13 +59,14 @@ function bubble(item) {
 }
 
 export async function chat(context) {
-  const title = heading("ManSathi", "Automated support for reflection. If you need urgent help, contact local emergency services or someone you trust.");
+  const title = heading("ManSathi", "Messages are saved to your account. Replies are automated and nobody monitors this chat for emergencies. If you’re in immediate danger, contact local emergency services.");
   if (!context.user) return [title, context.signInCard("Sign in to chat with ManSathi.")];
-  const { items, pagination } = await context.get("/chat/bot?page=" + context.page);
+  const { items, pagination, botEnabled } = await context.get("/chat/bot?page=" + context.page);
   const conversation = el("div", { class: "conversation", "aria-live": "polite" },
-    items.length ? items.map(bubble) : empty("Start by sharing what’s on your mind."));
+    items.length ? items.map(bubble) : botEnabled && empty("Start by sharing what’s on your mind."));
   return [title, panel(conversation, pager("chat", pagination, "Newer messages", "Older messages"),
-    context.page === 1 && form([
+    !botEnabled && empty("Automated chat is currently unavailable."),
+    botEnabled && context.page === 1 && form([
       field("Your message", "message", { required: true, maxlength: 2000, rows: 3 }, "textarea"),
     ], "Send message", async (values, node) => {
       const { newMessage, botMessage } = await api("/chat", { method: "POST", body: values });

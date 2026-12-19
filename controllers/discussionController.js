@@ -7,16 +7,18 @@ const includeTree = [
   {
     model: Comment,
     as: "comments",
+    separate: true,
     include: [
       { model: User, as: "author", attributes: ["name"] },
       {
         model: Reply,
         as: "replies",
+        separate: true,
         include: [{ model: User, as: "author", attributes: ["name"] }],
       },
     ],
   },
-  { model: Like, as: "likes", attributes: ["id"] },
+  { model: Like, as: "likes", attributes: ["id"], separate: true },
 ];
 
 const redactAuthor = (item) => {

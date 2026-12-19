@@ -6,6 +6,8 @@ const { spawn } = require("child_process");
 const workerPath = path.join(__dirname, "..", "mental_health_ml", "infer.py");
 const pending = new Map();
 let worker;
+let retryWorkerAfter = 0;
+const maxPending = 16;
 
 const topicLabels = {
   anxiety_fear: "fear or ongoing worry",
@@ -27,16 +29,16 @@ const topicLabels = {
 
 const crisisPatterns = [
   /\b(suicid(?:e|al)|kill(?:ing)? myself|end my life|take my life)\b/i,
-  /\b(hurt myself|harm myself|self[ -]?harm)\b/i,
+  /\b(hurt(?:ing)? myself|harm(?:ing)? myself|self[ -]?harm)\b/i,
   /\b(don'?t want to be alive|don'?t want to live(?: anymore| any longer)?(?:[.!?]|$)|no reason to live)\b/i,
   /\b(can'?t (?:keep|stay) (?:myself )?safe|not safe with myself)\b/i,
   /\b(wrote|sent).{0,24}\bgoodbye\b/i,
   /\b(overdose myself|about to do something to myself)\b/i,
+  /\b(?:everyone|people) would be better off without me\b/i,
   /(?:jaan|zindagi).{0,20}(?:khatam|nahi jeena)/i,
 ];
 
 const urgentPatterns = [
-  /\b(right now|tonight|immediately|about to|already did|have a plan)\b/i,
   /\b(can'?t breathe|chest (?:is )?tight|might faint)\b/i,
   /\b(threaten(?:ing|ed)?|unsafe|stalking|violence|abuse)\b/i,
 ];
@@ -44,7 +46,7 @@ const urgentPatterns = [
 const fallbackRules = [
   ["crisis_self_harm", crisisPatterns],
   ["panic_distress", [/panic/i, /can'?t breathe/i, /heart.{0,10}racing/i]],
-  ["academic_pressure", [/exam/i, /grades?/i, /study|padhai/i]],
+  ["academic_pressure", [/\b(?:exams?|finals|grades?|studying|study|padhai)\b/i]],
   ["loneliness_fomo", [/lonely/i, /left out/i, /fomo/i]],
   ["relationship_conflict", [/relationship/i, /partner/i, /breakup|ex\b/i]],
   ["sleep_difficulty", [/sleep|insomnia|neend/i]],
@@ -74,12 +76,38 @@ const fallbackClassify = (text) => {
 
 const startWorker = () => {
   if (worker && !worker.killed) return worker;
-  worker = spawn(process.env.PYTHON_BIN || "python3", [workerPath, "--serve"], {
+  if (Date.now() < retryWorkerAfter) throw new Error("Classifier restart delayed");
+  const child = spawn(process.env.PYTHON_BIN || "python3", [workerPath, "--serve"], {
     stdio: ["pipe", "pipe", "pipe"],
+    env: {
+      PATH: process.env.PATH,
+      SystemRoot: process.env.SystemRoot,
+      USERPROFILE: process.env.USERPROFILE,
+      APPDATA: process.env.APPDATA,
+      TEMP: process.env.TEMP,
+      TMP: process.env.TMP,
+      HOME: process.env.HOME,
+      PYTHONIOENCODING: "utf-8",
+    },
   });
-  worker.unref();
+  worker = child;
+  child.unref();
 
-  readline.createInterface({ input: worker.stdout }).on("line", (line) => {
+  const reset = (stopping = false) => {
+    if (worker !== child) return;
+    worker = undefined;
+    retryWorkerAfter = stopping ? 0 : Date.now() + 5_000;
+    if (!stopping) console.error("Classifier worker unavailable");
+    for (const request of pending.values()) {
+      clearTimeout(request.timer);
+      request.reject(new Error("Classifier worker stopped"));
+    }
+    pending.clear();
+    if (child.pid && !child.killed) child.kill();
+  };
+
+  readline.createInterface({ input: child.stdout }).on("line", (line) => {
+    if (worker !== child) return;
     try {
       const result = JSON.parse(line);
       const request = pending.get(result.id);
@@ -88,30 +116,26 @@ const startWorker = () => {
       pending.delete(result.id);
       if (result.error) request.reject(new Error(result.error));
       else request.resolve(result);
-    } catch (error) {
-      console.error("Classifier returned invalid output:", error.message);
+    } catch {
+      reset();
     }
   });
 
-  worker.stderr.on("data", (data) => console.error(`Classifier: ${String(data).trim()}`));
-  worker.on("exit", () => {
-    worker = undefined;
-    for (const request of pending.values()) {
-      clearTimeout(request.timer);
-      request.reject(new Error("Classifier worker stopped"));
-    }
-    pending.clear();
-  });
-  return worker;
+  child.stderr.resume();
+  child.on("error", () => reset());
+  child.on("exit", () => reset());
+  child.stdin.on("error", () => reset());
+  child.resetClassifier = reset;
+  return child;
 };
 
 const modelClassify = (text) =>
   new Promise((resolve, reject) => {
+    if (pending.size >= maxPending) return reject(new Error("Classifier busy"));
     const id = crypto.randomUUID();
     const child = startWorker();
     const timer = setTimeout(() => {
-      pending.delete(id);
-      reject(new Error("Classifier timed out"));
+      child.resetClassifier();
     }, Number(process.env.CLASSIFIER_TIMEOUT_MS || 10_000));
     pending.set(id, { resolve, reject, timer });
     child.stdin.write(`${JSON.stringify({ id, text })}\n`);
@@ -133,27 +157,36 @@ const supportLevelFor = (text, topic) => {
   return "routine";
 };
 
-const classifySupportText = async (text) => {
-  const normalized = String(text).trim().slice(0, 10_000);
+const classifySupportText = async (text, previousMessage) => {
+  // Remove only a complete, unambiguous denial sentence. Other clauses still
+  // go through both detectors, with crisis routing ahead of contextual replies.
+  const normalized = String(text).trim().slice(0, 10_000).replaceAll(/[’‘]/g, "'");
+  const current = normalized.replace(/^I(?: am|'m) not suicidal[.!](?:\s+|$)/i, "");
   // Safety rules run before and after ML. A statistical confidence score can
   // never downgrade explicit self-harm language.
   let result;
-  if (crisisPatterns.some((pattern) => pattern.test(normalized))) {
+  if (crisisPatterns.some((pattern) => pattern.test(current))) {
     result = { topic: "crisis_self_harm", confidence: 1, alternatives: [], model: "safety-rule-v1" };
   } else {
     try {
-      result = await modelClassify(normalized);
-      if (result.confidence < 0.55) {
-        const fallback = fallbackClassify(normalized);
-        if (fallback.topic !== "wellbeing_general") result = fallback;
+      result = current ? await modelClassify(current) : fallbackClassify(current);
+    } catch {
+      result = fallbackClassify(current);
+    }
+    if (result.topic !== "crisis_self_harm") {
+      const explicitTopic = fallbackClassify(current);
+      if (explicitTopic.topic === "academic_pressure" || result.confidence < 0.55) {
+        result = explicitTopic;
       }
-    } catch (error) {
-      console.error("Classifier unavailable; using fallback:", error.message);
-      result = fallbackClassify(normalized);
+      if (current === normalized && result.topic === "wellbeing_general" &&
+          /^it(?:'s| is| feels| gets| happens)\b/i.test(current) && previousMessage) {
+        const prior = fallbackClassify(previousMessage);
+        if (prior.topic !== "wellbeing_general") result = prior;
+      }
     }
   }
 
-  const supportLevel = supportLevelFor(normalized, result.topic);
+  const supportLevel = supportLevelFor(current, result.topic);
   return {
     topic: result.topic,
     topicLabel: topicLabels[result.topic] || "general emotional support",
@@ -167,8 +200,7 @@ const classifySupportText = async (text) => {
 };
 
 const stopClassifier = () => {
-  if (worker && !worker.killed) worker.kill();
-  worker = undefined;
+  worker?.resetClassifier(true);
 };
 
 module.exports = { classifySupportText, stopClassifier, topicLabels };

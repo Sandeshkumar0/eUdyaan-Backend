@@ -55,8 +55,16 @@ Send a bot message by omitting `receiverId`:
 
 The response contains the stored user message, bot reply, and a `support` object
 with a support topic, confidence, support level, and human-review flag. Topics
-are routing hints, never diagnoses. Explicit self-harm language bypasses ML and
-activates the crisis response.
+are routing hints. Explicit self-harm signals can bypass the model and activate
+the crisis response. A short follow-up can use the same account's most recent
+bot message input from the last 15 minutes. Chat is saved in PostgreSQL.
+
+The human-review flag is a routing hint. The response reports
+`humanReviewStatus: "not_monitored"` because no alert or review is dispatched.
+Production rejects new automated messages by default while preserving access to
+existing history. Set `BOT_ENABLED=true` only after reviewing release readiness
+and setting `CRISIS_SUPPORT_MESSAGE` for the service region. Set
+`BOT_ENABLED=false` to disable new automated messages in any environment.
 
 The shipped training set contains 8,640 synthetic, non-identifiable messages in
 15 categories. Its independent synthetic evaluation is recorded in
@@ -65,3 +73,19 @@ clinical validation. Before real deployment, obtain clinical/ethics review,
 test consented local data across languages and demographic groups, implement a
 staff escalation queue, publish retention/deletion policies, and configure
 location-appropriate emergency resources.
+
+## Production release requirements
+
+- Use HTTPS at the ingress, a generated JWT secret, a least-privilege database
+  account, verified TLS for networked PostgreSQL, encrypted storage and backups,
+  and reviewed schema migrations. Rehearse restore and rollback in staging.
+- Expose the application through the trusted ingress only and configure
+  `TRUST_PROXY_HOPS` to match that path. API limits are per process. Use a
+  shared limiter or equivalent ingress controls before adding replicas.
+- Community posts and resource feedback are publicly readable. Establish
+  moderation and reporting, clarify visibility to users, and set access and
+  deletion policies for chat, mood, and appointment records. Verify that
+  infrastructure logs avoid request bodies and authorization headers.
+- Test identity and access boundaries, clinic workflows, peak traffic and
+  classifier failures against the staging deployment. Treat the bundled
+  joblib model as executable code and load only the trusted release artifact.
