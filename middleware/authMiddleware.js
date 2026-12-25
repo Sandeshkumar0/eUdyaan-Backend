@@ -8,12 +8,18 @@ const protect = async (req, res, next) => {
     return res.status(401).json({ success: false, message: "Authentication required" });
   }
 
+  let decoded;
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET, {
+    decoded = jwt.verify(token, process.env.JWT_SECRET, {
       algorithms: ["HS256"],
       issuer: process.env.JWT_ISSUER || "eudyaan-api",
       audience: process.env.JWT_AUDIENCE || "eudyaan-mobile",
     });
+  } catch {
+    return res.status(401).json({ success: false, message: "Invalid or expired session" });
+  }
+
+  try {
     const user = await User.unscoped().findByPk(decoded.sub, {
       attributes: { exclude: ["password"] },
     });
@@ -25,7 +31,7 @@ const protect = async (req, res, next) => {
     req.user = user;
     return next();
   } catch (error) {
-    return res.status(401).json({ success: false, message: "Invalid or expired session" });
+    return next(error);
   }
 };
 

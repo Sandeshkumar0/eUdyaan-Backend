@@ -1,3 +1,4 @@
+const { Op } = require("sequelize");
 const { Resource, Feedback } = require("../models");
 const { successResponse, errorResponse } = require("../utils/response.js");
 const { paginationFrom, paginatedData } = require("../utils/pagination");
@@ -5,24 +6,24 @@ const { paginationFrom, paginatedData } = require("../utils/pagination");
 // @desc    Add a new resource
 // @route   POST /api/resources
 // @access  Private/Admin
-const addResource = async (req, res) => {
+const addResource = async (req, res, next) => {
   try {
     const { title, type, url, category } = req.body;
     const resource = await Resource.create({ title, type, url, category });
     return successResponse(res, "Resource added successfully", resource, 201);
   } catch (error) {
-    console.error(error);
-    return errorResponse(res, "Failed to add resource", 400);
+    return next(error);
   }
 };
 
 // @desc    Get all resources
 // @route   GET /api/resources
 // @access  Public
-const getResources = async (req, res) => {
+const getResources = async (req, res, next) => {
   try {
     const { page, limit, offset } = paginationFrom(req.validatedQuery);
     const where = {};
+    if (req.validatedQuery.q) where.title = { [Op.iLike]: `%${req.validatedQuery.q}%` };
     if (req.validatedQuery.type) where.type = req.validatedQuery.type;
     if (req.validatedQuery.category) where.category = req.validatedQuery.category;
     const { rows, count } = await Resource.findAndCountAll({
@@ -33,15 +34,14 @@ const getResources = async (req, res) => {
     });
     return successResponse(res, "Resources fetched successfully", paginatedData(rows, count, page, limit));
   } catch (error) {
-    console.error(error);
-    return errorResponse(res, "Failed to fetch resources");
+    return next(error);
   }
 };
 
 // @desc    Update a resource
 // @route   PUT /api/resources/:id
 // @access  Private/Admin
-const updateResource = async (req, res) => {
+const updateResource = async (req, res, next) => {
   try {
     const { id } = req.params;
     const { title, type, url, category } = req.body;
@@ -60,15 +60,14 @@ const updateResource = async (req, res) => {
     const updatedResource = await resource.save();
     return successResponse(res, "Resource updated successfully", updatedResource);
   } catch (error) {
-    console.error(error);
-    return errorResponse(res, "Failed to update resource", 400);
+    return next(error);
   }
 };
 
 // @desc    Delete a resource
 // @route   DELETE /api/resources/:id
 // @access  Private/Admin
-const deleteResource = async (req, res) => {
+const deleteResource = async (req, res, next) => {
   try {
     const { id } = req.params;
     const resource = await Resource.findByPk(id);
@@ -80,13 +79,12 @@ const deleteResource = async (req, res) => {
     await resource.destroy();
     return successResponse(res, "Resource removed successfully");
   } catch (error) {
-    console.error(error);
-    return errorResponse(res, "Failed to delete resource");
+    return next(error);
   }
 };
 
 // Add feedback (Student only)
-const addFeedback = async (req, res) => {
+const addFeedback = async (req, res, next) => {
   try {
     const { id } = req.params; // resource id
     const { comment, rating } = req.body;
@@ -108,13 +106,12 @@ const addFeedback = async (req, res) => {
 
     return successResponse(res, created ? "Feedback added" : "Feedback updated", feedback, created ? 201 : 200);
   } catch (error) {
-    console.error(error);
-    return errorResponse(res, "Failed to add feedback");
+    return next(error);
   }
 };
 
 // View feedback of a resource (Public)
-const getFeedback = async (req, res) => {
+const getFeedback = async (req, res, next) => {
   try {
     const { id } = req.params;
     const feedback = await Feedback.findAll({
@@ -124,8 +121,7 @@ const getFeedback = async (req, res) => {
 
     return successResponse(res, "Feedback fetched successfully", feedback);
   } catch (error) {
-    console.error(error);
-    return errorResponse(res, "Failed to fetch feedback");
+    return next(error);
   }
 };
 

@@ -36,7 +36,7 @@ router.post("/logout", authMiddleware.protect, asyncHandler(logout));
 
 // Admin-only route
 router.get("/admin", authMiddleware.protect, authorizeRoles("admin"), (req, res) => {
-  res.json({ msg: "Welcome Admin 🚀", user: req.user });
+  res.json({ msg: "Welcome Admin 🚀", user: req.user.toSafeJSON() });
 });
 
 module.exports = router;

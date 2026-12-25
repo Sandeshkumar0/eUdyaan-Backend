@@ -28,10 +28,12 @@ exports.getDoctors = async (req, res) => {
   const where = req.validatedQuery.specialization
     ? { specialization: { [Op.iLike]: `%${req.validatedQuery.specialization}%` } }
     : {};
+  const q = req.validatedQuery.q;
   const { rows, count } = await Doctor.findAndCountAll({
     where,
     include: [
-      { model: User, as: "user", attributes: ["name"] },
+      { model: User, as: "user", attributes: ["name"], required: true,
+        where: { isActive: true, ...(q && { name: { [Op.iLike]: `%${q}%` } }) } },
       {
         model: DoctorSlot,
         as: "slots",
@@ -54,7 +56,7 @@ exports.getDoctors = async (req, res) => {
 exports.getDoctorById = async (req, res) => {
   const doctor = await Doctor.findByPk(req.validatedParams.id, {
     include: [
-      { model: User, as: "user", attributes: ["name"] },
+      { model: User, as: "user", attributes: ["name"], required: true, where: { isActive: true } },
       {
         model: DoctorSlot,
         as: "slots",

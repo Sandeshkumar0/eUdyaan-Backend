@@ -10,11 +10,15 @@ const paginationQuery = z.object({
 });
 const idParams = z.object({ id });
 const text = (max) => z.string().trim().min(1).max(max);
+const newPassword = z.string().min(10).max(72).refine(
+  (value) => Buffer.byteLength(value, "utf8") <= 72,
+  "Password must be at most 72 UTF-8 bytes"
+);
 const safeUrl = z
   .string()
   .url()
   .max(2048)
-  .refine((value) => ["http:", "https:"].includes(new URL(value).protocol), {
+  .refine((value) => URL.canParse(value) && ["http:", "https:"].includes(new URL(value).protocol), {
     message: "Only http and https URLs are allowed",
   });
 
@@ -23,7 +27,7 @@ exports.auth = {
     body: z.object({
       name: text(100).min(2),
       email: z.string().trim().toLowerCase().email().max(254),
-      password: z.string().min(10).max(72),
+      password: newPassword,
       schoolInfo: z.string().trim().max(200).optional(),
     }),
   }),
@@ -45,7 +49,7 @@ exports.auth = {
   changePassword: z.object({
     body: z.object({
       currentPassword: z.string().min(1).max(72),
-      newPassword: z.string().min(10).max(72),
+      newPassword,
     }),
   }),
 };
@@ -69,7 +73,7 @@ exports.doctor = {
   }),
   slotItem: z.object({ params: z.object({ id, slotId: id }) }),
   list: z.object({
-    query: paginationQuery.extend({ specialization: z.string().trim().max(120).optional() }),
+    query: paginationQuery.extend({ q: z.string().trim().max(120).optional(), specialization: z.string().trim().max(120).optional() }),
   }),
 };
 
@@ -80,7 +84,12 @@ exports.appointment = {
       notes: z.string().trim().max(1000).optional(),
     }),
   }),
-  list: z.object({ query: paginationQuery }),
+  list: z.object({
+    query: paginationQuery.extend({
+      upcoming: z.enum(["true"]).optional(),
+      status: z.enum(["pending", "confirmed", "cancelled", "completed"]).optional(),
+    }),
+  }),
   status: z.object({
     params: idParams,
     body: z.object({ status: z.enum(["confirmed", "cancelled", "completed"]) }),
@@ -113,7 +122,7 @@ exports.discussion = {
     params: idParams,
     body: anonymousContent.partial().refine((value) => Object.keys(value).length > 0),
   }),
-  list: z.object({ query: paginationQuery }),
+  list: z.object({ query: paginationQuery.extend({ q: z.string().trim().max(120).optional() }) }),
   id: z.object({ params: idParams }),
   comment: z.object({
     params: idParams,
@@ -157,6 +166,7 @@ exports.resource = {
   }),
   list: z.object({
     query: paginationQuery.extend({
+      q: z.string().trim().max(120).optional(),
       type: z.enum(["video", "audio", "article"]).optional(),
       category: z.string().trim().max(100).optional(),
     }),

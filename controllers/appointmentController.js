@@ -1,3 +1,4 @@
+const { Op } = require("sequelize");
 const { Appointment, Doctor, DoctorSlot, Notification, User } = require("../models");
 const { sequelize } = require("../config/db");
 const { successResponse, errorResponse } = require("../utils/response.js");
@@ -14,6 +15,9 @@ exports.bookAppointment = async (req, res) => {
     if (slot.status !== "available" || new Date(slot.startsAt) <= new Date()) {
       throw Object.assign(new Error("Appointment slot is no longer available"), { statusCode: 409 });
     }
+
+    // Older cancelled appointments can still reference their released slot.
+    await Appointment.update({ slotId: null }, { where: { slotId: slot.id, status: "cancelled" }, transaction });
 
     const created = await Appointment.create(
       {
@@ -35,7 +39,10 @@ exports.bookAppointment = async (req, res) => {
 
 exports.getAppointments = async (req, res) => {
   const { page, limit, offset } = paginationFrom(req.validatedQuery);
-  let where = {};
+  const { status, upcoming } = req.validatedQuery;
+  const where = {};
+  if (status) where.status = status;
+  if (upcoming) where.date = { [Op.gt]: new Date() };
   if (req.user.role === "student") where.studentId = req.user.id;
   if (req.user.role === "doctor") {
     const doctor = await Doctor.findOne({ where: { userId: req.user.id } });
@@ -94,12 +101,14 @@ exports.updateStatus = async (req, res) => {
       });
     }
 
+    const releasedSlotId = req.body.status === "cancelled" ? item.slotId : null;
     item.status = req.body.status;
+    if (releasedSlotId) item.slotId = null;
     await item.save({ transaction });
-    if (item.status === "cancelled" && item.slotId) {
+    if (releasedSlotId) {
       await DoctorSlot.update(
         { status: "available" },
-        { where: { id: item.slotId, status: "booked" }, transaction }
+        { where: { id: releasedSlotId, status: "booked" }, transaction }
       );
     }
     await Notification.create(

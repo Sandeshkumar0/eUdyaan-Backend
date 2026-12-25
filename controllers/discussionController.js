@@ -1,3 +1,4 @@
+const { Op } = require("sequelize");
 const { Discussion, Comment, Reply, Like, User } = require("../models");
 const { successResponse, errorResponse } = require("../utils/response");
 const { paginationFrom, paginatedData } = require("../utils/pagination");
@@ -7,19 +8,25 @@ const includeTree = [
   {
     model: Comment,
     as: "comments",
+    separate: true,
     include: [
       { model: User, as: "author", attributes: ["name"] },
       {
         model: Reply,
         as: "replies",
+        separate: true,
         include: [{ model: User, as: "author", attributes: ["name"] }],
       },
     ],
   },
-  { model: Like, as: "likes", attributes: ["id"] },
+  { model: Like, as: "likes", attributes: ["id"], separate: true },
 ];
 
-const redactAuthor = (item) => {
+const redactAuthor = (item, viewer) => {
+  if (viewer) {
+    item.canEdit = item.userId === viewer.id;
+    item.canDelete = item.canEdit || viewer.role === "admin";
+  }
   const authorName = item.anonymous ? "Anonymous" : item.author?.name || "Member";
   delete item.userId;
   delete item.author;
@@ -27,13 +34,13 @@ const redactAuthor = (item) => {
   return item;
 };
 
-const sanitizeDiscussion = (instance) => {
-  const item = redactAuthor(instance.get({ plain: true }));
+const sanitizeDiscussion = (instance, viewer) => {
+  const item = redactAuthor(instance.get({ plain: true }), viewer);
   item.likeCount = item.likes?.length || 0;
   delete item.likes;
   item.comments = (item.comments || []).map((comment) => {
-    redactAuthor(comment);
-    comment.replies = (comment.replies || []).map(redactAuthor);
+    redactAuthor(comment, viewer);
+    comment.replies = (comment.replies || []).map((reply) => redactAuthor(reply, viewer));
     return comment;
   });
   return item;
@@ -46,7 +53,9 @@ exports.createDiscussion = async (req, res) => {
 
 exports.getDiscussions = async (req, res) => {
   const { page, limit, offset } = paginationFrom(req.validatedQuery);
+  const q = req.validatedQuery.q;
   const { rows, count } = await Discussion.findAndCountAll({
+    where: q ? { text: { [Op.iLike]: `%${q}%` } } : {},
     include: includeTree,
     distinct: true,
     order: [["createdAt", "DESC"]],
@@ -56,14 +65,14 @@ exports.getDiscussions = async (req, res) => {
   return successResponse(
     res,
     "Discussions fetched",
-    paginatedData(rows.map(sanitizeDiscussion), count, page, limit)
+    paginatedData(rows.map((item) => sanitizeDiscussion(item)), count, page, limit)
   );
 };
 
 exports.getDiscussionById = async (req, res) => {
   const discussion = await Discussion.findByPk(req.validatedParams.id, { include: includeTree });
   if (!discussion) return errorResponse(res, "Discussion not found", 404);
-  return successResponse(res, "Discussion fetched", sanitizeDiscussion(discussion));
+  return successResponse(res, "Discussion fetched", sanitizeDiscussion(discussion, req.user));
 };
 
 exports.toggleLike = async (req, res) => {
@@ -136,15 +145,17 @@ exports.updateReply = async (req, res) => {
   return successResponse(res, "Reply updated", redactAuthor(reply.get({ plain: true })));
 };
 
+const ownerScope = (user) => user.role === "admin" ? {} : { userId: user.id };
+
 exports.deleteDiscussion = async (req, res) => {
-  const deleted = await Discussion.destroy({ where: { id: req.validatedParams.id } });
+  const deleted = await Discussion.destroy({ where: { id: req.validatedParams.id, ...ownerScope(req.user) } });
   if (!deleted) return errorResponse(res, "Discussion not found", 404);
   return successResponse(res, "Discussion deleted");
 };
 
 exports.deleteComment = async (req, res) => {
   const deleted = await Comment.destroy({
-    where: { id: req.validatedParams.commentId, discussionId: req.validatedParams.id },
+    where: { id: req.validatedParams.commentId, discussionId: req.validatedParams.id, ...ownerScope(req.user) },
   });
   if (!deleted) return errorResponse(res, "Comment not found", 404);
   return successResponse(res, "Comment deleted");
@@ -154,7 +165,7 @@ exports.deleteReply = async (req, res) => {
   const { id: discussionId, commentId, replyId } = req.validatedParams;
   const comment = await Comment.findOne({ where: { id: commentId, discussionId } });
   if (!comment) return errorResponse(res, "Comment not found", 404);
-  const deleted = await Reply.destroy({ where: { id: replyId, commentId } });
+  const deleted = await Reply.destroy({ where: { id: replyId, commentId, ...ownerScope(req.user) } });
   if (!deleted) return errorResponse(res, "Reply not found", 404);
   return successResponse(res, "Reply deleted");
 };

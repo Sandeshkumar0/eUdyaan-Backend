@@ -12,7 +12,7 @@ const generateToken = (user) => {
   });
 };
 
-exports.register = async (req, res) => {
+exports.register = async (req, res, next) => {
   try {
     const { name, email, password, schoolInfo } = req.body;
 
@@ -27,15 +27,14 @@ exports.register = async (req, res) => {
     const token = generateToken(user);
     return authResponse(res, "User registered successfully", token, user.toSafeJSON(), 201);
   } catch (err) {
-    console.error(err);
     if (err.name === "SequelizeUniqueConstraintError") {
       return errorResponse(res, "User already exists", 409);
     }
-    return errorResponse(res, "Registration failed", 400);
+    return next(err);
   }
 };
 
-exports.login = async (req, res) => {
+exports.login = async (req, res, next) => {
   try {
     const { email, password } = req.body;
 
@@ -47,8 +46,7 @@ exports.login = async (req, res) => {
     const token = generateToken(user);
     return authResponse(res, "Login successful", token, user.toSafeJSON());
   } catch (err) {
-    console.error(err);
-    return errorResponse(res, "Login failed");
+    return next(err);
   }
 };
 

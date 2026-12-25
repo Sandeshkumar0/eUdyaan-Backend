@@ -6,6 +6,9 @@ const { paginationFrom, paginatedData } = require("../utils/pagination");
 const { classifySupportText } = require("../services/mentalHealthClassifier");
 const { createSupportReply } = require("../services/supportReply");
 
+const botEnabled = () => process.env.BOT_ENABLED === "true" ||
+  (process.env.NODE_ENV !== "production" && process.env.BOT_ENABLED !== "false");
+
 const canDirectMessage = async (sender, receiverId) => {
   const receiver = await User.findByPk(receiverId, { attributes: ["id", "role", "isActive"] });
   if (!receiver || !receiver.isActive || receiver.id === sender.id) return false;
@@ -38,12 +41,26 @@ const canDirectMessage = async (sender, receiverId) => {
 exports.sendMessage = async (req, res) => {
   const { receiverId, message } = req.body;
   const isBotChat = receiverId === null || receiverId === undefined;
+  if (isBotChat && !botEnabled()) {
+    return errorResponse(res, "Automated chat is currently unavailable", 503);
+  }
 
   if (!isBotChat && !(await canDirectMessage(req.user, receiverId))) {
     return errorResponse(res, "Direct chat is available only for an active care relationship", 403);
   }
 
-  const analysis = isBotChat ? await classifySupportText(message) : null;
+  const previous = isBotChat && /^it(?:['’]s| is| feels| gets| happens)\b/i.test(message)
+    ? await Chat.findOne({
+        attributes: ["message"],
+        where: {
+          senderId: req.user.id,
+          receiverId: null,
+          createdAt: { [Op.gte]: new Date(Date.now() - 15 * 60 * 1000) },
+        },
+        order: [["createdAt", "DESC"], ["id", "DESC"]],
+      })
+    : null;
+  const analysis = isBotChat ? await classifySupportText(message, previous?.message) : null;
   const reply = analysis ? createSupportReply(analysis, message) : null;
 
   const result = await sequelize.transaction(async (transaction) => {
@@ -82,7 +99,8 @@ exports.sendMessage = async (req, res) => {
     support: analysis
       ? {
           ...analysis,
-          disclaimer: "Automated support routing only; this is not a diagnosis or emergency service.",
+          humanReviewStatus: "not_monitored",
+          disclaimer: "This chat is automated. Messages are saved and no one monitors them for emergencies.",
         }
       : null,
   }, 201);
@@ -104,13 +122,16 @@ exports.getMessages = async (req, res) => {
 
   const { rows, count } = await Chat.findAndCountAll({
     where,
-    order: [["createdAt", "DESC"]],
+    order: [["createdAt", "DESC"], ["id", "DESC"]],
     limit,
     offset,
   });
   return successResponse(
     res,
     "Messages fetched successfully",
-    paginatedData(rows.reverse(), count, page, limit)
+    {
+      ...paginatedData(rows.reverse(), count, page, limit),
+      ...(receiverId === "bot" && { botEnabled: botEnabled() }),
+    }
   );
 };

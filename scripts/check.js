@@ -6,6 +6,7 @@ const root = path.join(__dirname, "..");
 const folders = [
   "config",
   "controllers",
+  "frontend",
   "middleware",
   "models",
   "routes",
