@@ -1,6 +1,6 @@
-# eUdyaan backend
+# eUdyaan Backend
 
-Secure Express/PostgreSQL API for the eUdyaan Android mental-wellness app.
+The Express/PostgreSQL backend and browser companion for the eUdyaan Android mental-wellness app. It provides account, mood, discussion, appointment and chatbot endpoints.
 
 ## Development
 
